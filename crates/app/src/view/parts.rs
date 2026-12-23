@@ -25,16 +25,6 @@ const COLORS: [u32; 48] = [
 ];
 pub const COLORS_ID: &str = "SystemSettings_Personalize_Color_SuggestedColors";
 
-/// The colours of the categories' pictures, close to those of Windows' own app.
-pub fn tint(cat: usize, dark: bool) -> Hsla {
-    const ALL: [(u32, u32); 11] = [
-        (0x4CB4F0, 0x0067B8), (0x5AA9F5, 0x1267C4), (0x3FC1DB, 0x007A94), (0xE8A65A, 0xB0610E), (0x9CA8F5, 0x4B55C0), (0x5CCB8E, 0x1B7F48),
-        (0x7DB7E8, 0x2F6DA5), (0x8FCB5F, 0x487F1B), (0x59B0FF, 0x0A63BD), (0xB4BDC8, 0x5A6470), (0x35BDF0, 0x0078B0),
-    ];
-    let c = ALL[cat % ALL.len()];
-    rgb(if dark { c.0 } else { c.1 }).into()
-}
-
 /// How the displays fit into the area: pixels of the picture for one of theirs, and where the picture starts.
 fn fit(all: &[Rect]) -> (f32, f32, f32) {
     let x0 = all.iter().map(|r| r.x).min().unwrap_or(0) as f32;
@@ -49,7 +39,7 @@ fn fit(all: &[Rect]) -> (f32, f32, f32) {
 impl Main {
     // ------------------------------------------------------------ account and start page
 
-    fn face(&self, p: &Palette, size: f32) -> AnyElement {
+    pub fn face(&self, p: &Palette, size: f32) -> AnyElement {
         let round = div().size(px(size)).flex_shrink_0().rounded_full().overflow_hidden().bg(p.field()).flex().items_center().justify_center();
         match &self.me.picture {
             Some(f) => round.child(img(f.clone()).size(px(size)).rounded_full().object_fit(ObjectFit::Cover)),
@@ -58,7 +48,7 @@ impl Main {
         .into_any_element()
     }
 
-    fn mail_or_kind(me: &Me) -> String {
+    pub fn mail_or_kind(me: &Me) -> String {
         me.mail.clone().unwrap_or_else(|| tr("Local account", "Lokales Konto").into())
     }
 
@@ -111,10 +101,12 @@ impl Main {
                     .min_w_0()
                     .gap_1()
                     .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(std::env::var("COMPUTERNAME").unwrap_or_default()))
+                    .children(Some(&self.status.model).filter(|m| !m.is_empty()).map(|m| div().text_sm().text_color(p.text_secondary).child(m.clone())))
                     .child(
                         div().id("rename").text_sm().text_color(p.accent).cursor_pointer().child(tr("Rename", "Umbenennen")).on_click(cx.listener(|m, _, _, cx| m.set_native("rename".into(), Place::Tool("SystemPropertiesComputerName.exe", ""), Val::None, cx))),
                     ),
             )
+            .child(self.update_tile(p, cx))
             .into_any_element()
     }
 

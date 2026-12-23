@@ -1,18 +1,22 @@
 //! RustySettings: Windows' settings in a native Rust window. The look follows rustyfiles (MIT, see crates/glass/LICENSE).
 #![windows_subsystem = "windows"]
 
+mod clock;
 mod glass;
 mod kit;
 mod layout;
 mod liquid;
 mod live;
 mod more;
+mod motion;
 mod native;
+mod pictures;
 mod popup;
 mod prefs;
 mod replace;
 mod screens;
 mod service;
+mod status;
 mod theme;
 mod view;
 mod words;

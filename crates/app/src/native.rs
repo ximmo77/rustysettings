@@ -30,6 +30,9 @@ pub enum Place {
     /// A name below `StartupApproved` of this user.
     Approved { list: &'static str, name: String },
     Task { app: String, task: String },
+    Radio { wifi: bool },
+    Hotspot,
+    CheckUpdates,
     Volume { input: bool },
     Mute { input: bool },
     /// Shown first, stored once the user keeps it.
@@ -312,6 +315,9 @@ pub fn set(place: &Place, value: &Val) -> Result<(), String> {
             k.set_u32("State", if on { 2 } else { 1 }).map_err(say)?;
             k.get_u32("State").map_err(say)? == 2
         }
+        Place::Radio { wifi } => return crate::status::set_radio(*wifi, on),
+        Place::Hotspot => return crate::status::set_hotspot(on),
+        Place::CheckUpdates => return crate::status::check_updates(),
         Place::Volume { input } => return live::set_volume(*input, value),
         Place::Mute { input } => return live::set_mute(*input, on),
         Place::Mode { device, w, h, hz } => return live::try_mode(device, *w, *h, *hz),

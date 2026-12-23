@@ -70,6 +70,13 @@ impl Page {
 }
 
 /// The page for `ms-settings:<name>`, for our own id, or for part of one.
+/// The addresses Windows has for whole categories.
+pub fn category(name: &str) -> Option<usize> {
+    const NAMES: [&str; 10] = ["system", "devices", "network", "personalization", "apps", "accounts", "time", "gaming", "easeofaccess", "privacy"];
+    let name = name.trim_start_matches("ms-settings:").trim_end_matches('/');
+    NAMES.iter().position(|n| n.eq_ignore_ascii_case(name))
+}
+
 pub fn find(name: &str) -> Option<(usize, usize)> {
     let name = name.to_lowercase();
     let all = || cats().iter().enumerate().flat_map(|(c, cat)| cat.pages.iter().enumerate().map(move |(p, page)| (c, p, page)));
@@ -88,6 +95,13 @@ mod tests {
         let n: usize = cats().iter().flat_map(|c| &c.pages).map(|p| p.settings.len()).sum();
         assert!(cats().len() == 11 && n > 1500, "{n}");
         assert!(cats().iter().flat_map(|c| &c.pages).all(|p| p.uri.starts_with("ms-settings:") && !p.name.is_empty()));
+    }
+
+    #[test]
+    fn categories_are_found() {
+        assert_eq!(category("ms-settings:network").map(|c| cats()[c].icon.as_str()), Some("wifi"));
+        assert_eq!(category("ms-settings:accounts").map(|c| cats()[c].icon.as_str()), Some("user"));
+        assert_eq!(category("nothing"), None);
     }
 
     #[test]

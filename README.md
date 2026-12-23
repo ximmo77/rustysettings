@@ -8,6 +8,8 @@ It reads and writes through the same Windows components as the Settings app, so 
 
 - Nearly 2,000 entries on about 150 pages: System, Bluetooth & devices, Network, Personalisation, Apps, Accounts, Time & language, Gaming, Accessibility, Privacy, Windows Update
 - Arrange, rotate and scale monitors, HDR, refresh rate, main display. Changes are on trial and go back after 15 seconds unless you keep them
+- Overviews like in Windows: connection and data usage, wallpaper, account, clock, last update check, with switches for WiFi, Bluetooth, hotspot and flight mode
+- Small animations like in Windows; they follow Windows' own animation setting
 - Volume of each app, start-up apps, uninstalling apps, wallpaper, power plans, app permissions
 - Search over all settings
 - HyperGlass, Mica or a plain window, dark and light

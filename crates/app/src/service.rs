@@ -37,6 +37,7 @@ pub enum Event {
     /// New words are there (names of pages, search).
     Words(Option<Arc<Vec<Hit>>>),
     Me(crate::more::Me),
+    Status(Box<crate::status::Status>),
 }
 
 /// One line of the search.
@@ -66,6 +67,8 @@ pub struct Service {
     turn: Arc<AtomicU64>,
     /// The window is in front: only then the page is read again on its own.
     pub awake: Arc<AtomicBool>,
+    /// An overview is open: only then the state of the radios and the connection is read.
+    pub overview: Arc<AtomicBool>,
 }
 
 impl Service {
@@ -83,8 +86,13 @@ impl Service {
             let (to, again) = (to.clone(), read.clone());
             std::thread::spawn(move || writer(exe, orders, to, again));
         }
+        let overview = Arc::new(AtomicBool::new(true));
+        {
+            let (to, awake, overview) = (to.clone(), awake.clone(), overview.clone());
+            std::thread::spawn(move || watch(to, awake, overview));
+        }
         std::thread::spawn(move || index(to));
-        Service { read, write, turn, awake }
+        Service { read, write, turn, awake, overview }
     }
 
     /// Reads this page from now on; the answer's events carry the number given back.
@@ -181,6 +189,25 @@ fn reader(exe: PathBuf, from: Receiver<Read>, to: UnboundedSender<Event>, turn: 
             let _ = to.unbounded_send(Event::Loaded(n));
         }
         words::save();
+    }
+}
+
+/// Reads what the overviews show, every two seconds while one is open.
+fn watch(to: UnboundedSender<Event>, awake: Arc<AtomicBool>, overview: Arc<AtomicBool>) {
+    unsafe {
+        let _ = windows::Win32::System::WinRT::RoInitialize(windows::Win32::System::WinRT::RO_INIT_MULTITHREADED);
+    }
+    let mut looker = crate::status::Looker::default();
+    let mut seen = false;
+    loop {
+        if !seen || awake.load(Ordering::Relaxed) && overview.load(Ordering::Relaxed) {
+            let s = looker.look();
+            seen = true;
+            if to.unbounded_send(Event::Status(Box::new(s))).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(2));
     }
 }
 

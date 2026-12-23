@@ -50,6 +50,11 @@ impl Glide {
         Glide { from: to, to, since: None, time: Duration::from_millis(ms) }
     }
 
+    /// The same with another time for its way.
+    pub fn within(self, ms: u64) -> Self {
+        Glide { time: Duration::from_millis(ms), ..self }
+    }
+
     fn pos(&self, now: Instant) -> f32 {
         match self.since.map(|s| now.saturating_duration_since(s)) {
             Some(d) if d < self.time => self.from + (self.to - self.from) * ease_out(d.as_secs_f32() / self.time.as_secs_f32()),
@@ -122,16 +127,19 @@ fn switch_thumb(at: f32) -> Box4 {
 /// Where each switch's knob is, and when it was last on the screen: one that comes back does not slide.
 static SWITCHES: LazyLock<Mutex<HashMap<String, (Glide, Instant)>>> = LazyLock::new(Mutex::default);
 
-pub fn switch(id: ElementId, p: &Palette, on: bool, enabled: bool, flip: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+/// Where the knob of a switch is, 0 to 1, and whether it moves.
+pub fn switch_at(id: &ElementId, on: bool) -> (f32, bool) {
     let now = Instant::now();
     let to = if on { 1. } else { 0. };
-    let (at, moves) = {
-        let mut all = lock(&SWITCHES);
-        all.retain(|_, s| now.saturating_duration_since(s.1) < Duration::from_secs(4));
-        let s = all.entry(id.to_string()).or_insert((Glide::at(to, 180), now));
-        s.1 = now;
-        s.0.aim(to, now, animations())
-    };
+    let mut all = lock(&SWITCHES);
+    all.retain(|_, s| now.saturating_duration_since(s.1) < Duration::from_secs(4));
+    let s = all.entry(id.to_string()).or_insert((Glide::at(to, 180), now));
+    s.1 = now;
+    s.0.aim(to, now, animations())
+}
+
+pub fn switch(id: ElementId, p: &Palette, on: bool, enabled: bool, flip: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let (at, moves) = switch_at(&id, on);
     let group: SharedString = format!("switch-{id}").into();
     let rest = switch_thumb(at);
     let knob = thumb((id.clone(), "thumb").into(), group.clone(), rest, grown(rest, rest[2] * 1.3, rest[3] * 1.3), false, enabled);

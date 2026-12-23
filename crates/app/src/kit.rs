@@ -19,20 +19,7 @@ pub fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, enabled: bool, fl
     let track = if p.liquid {
         liquid::switch(id.into(), p, on, enabled, flip)
     } else {
-        h_flex()
-            .id(id)
-            .w(px(40.))
-            .h(px(20.))
-            .px(px(3.))
-            .items_center()
-            .flex_shrink_0()
-            .rounded_full()
-            .border_1()
-            .border_color(if on { p.accent } else { p.text_secondary })
-            .when(on, |d| d.bg(p.accent).justify_end())
-            .child(div().size(px(12.)).rounded_full().bg(if on { p.accent_text } else { p.text_secondary }))
-            .when(enabled, |d| d.cursor_pointer().tab_index(0).on_click(move |_, w, cx| flip(w, cx)))
-            .into_any_element()
+        plain_switch(id.into(), p, on, enabled, flip)
     };
     h_flex()
         .gap_3()
@@ -40,6 +27,33 @@ pub fn switch(id: impl Into<ElementId>, p: &Palette, on: bool, enabled: bool, fl
         .when(!enabled, |d| d.opacity(0.5))
         .child(div().text_sm().text_color(p.text_secondary).child(if on { tr("On", "Ein") } else { tr("Off", "Aus") }))
         .child(track)
+        .into_any_element()
+}
+
+/// Windows' own switch: the knob slides, grows under the pointer and stretches while it is held.
+fn plain_switch(id: ElementId, p: &Palette, on: bool, enabled: bool, flip: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let (at, moves) = liquid::switch_at(&id, on);
+    let group: SharedString = format!("switch-{id}").into();
+    // (the middle of the knob, from the left edge)
+    let mid = 9. + at * 20.;
+    let put = move |s: StyleRefinement, w: f32, h: f32| s.left(px((mid - w / 2.).clamp(2., 36. - w))).top(px((18. - h) / 2.)).w(px(w)).h(px(h));
+    let knob = put(StyleRefinement::default(), 12., 12.);
+    let mut thumb = div().absolute().rounded_full().bg(if on { p.accent_text } else { p.text_secondary });
+    thumb.style().refine(&knob);
+    div()
+        .id(id)
+        .group(group.clone())
+        .relative()
+        .w(px(40.))
+        .h(px(20.))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .border_color(if on { p.accent } else { p.text_secondary })
+        .when(on, |d| d.bg(p.accent))
+        .child(liquid::next_frame(moves))
+        .child(thumb.id("knob").when(enabled, |d| d.group_hover(group.clone(), move |s| put(s, 14., 14.)).group_active(group, move |s| put(s, 17., 14.))))
+        .when(enabled, |d| d.cursor_pointer().tab_index(0).on_click(move |_, w, cx| flip(w, cx)))
         .into_any_element()
 }
 
@@ -256,6 +270,14 @@ pub fn section(p: &Palette, title: &str) -> AnyElement {
     div().pt_4().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element()
 }
 
+/// A ring that turns while something is read.
+fn spinner(color: Hsla) -> AnyElement {
+    let turns = liquid::animations();
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1000) as f32;
+    let angle = if turns { ms / 1000. * std::f32::consts::TAU } else { 0. };
+    div().relative().flex_shrink_0().child(liquid::next_frame(turns)).child(icon("loader-circle").size(px(16.)).text_color(color).rotate(radians(angle))).into_any_element()
+}
+
 /// A quiet line of words between the cards.
 pub fn note(p: &Palette, glyph: &str, text: &str, color: Hsla) -> AnyElement {
     h_flex()
@@ -265,7 +287,7 @@ pub fn note(p: &Palette, glyph: &str, text: &str, color: Hsla) -> AnyElement {
         .gap_3()
         .rounded(theme::RADIUS)
         .bg(p.hover)
-        .child(icon(glyph).size(px(16.)).flex_shrink_0().text_color(color))
+        .child(if glyph == "loader-circle" { spinner(color) } else { icon(glyph).size(px(16.)).flex_shrink_0().text_color(color).into_any_element() })
         .child(div().flex_1().min_w_0().text_xs().whitespace_normal().text_color(p.text_secondary).child(text.to_string()))
         .into_any_element()
 }

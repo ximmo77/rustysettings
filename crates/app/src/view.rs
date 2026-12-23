@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputState};
@@ -19,6 +20,9 @@ use crate::kit::{self, Slide, icon};
 use crate::layout::{self, Page, Row, cats};
 use crate::liquid;
 use crate::more;
+use crate::motion::{self, Births, Enter, Folds, From, Mark};
+use crate::pictures;
+use crate::status::Status;
 use crate::popup;
 use crate::native::{self, Place};
 use crate::prefs::{self, Lang, Material, Tone, tr};
@@ -27,6 +31,7 @@ use crate::service::{self, Entry, Event, Hit, Service};
 use crate::theme::{self, Palette};
 use crate::words;
 
+mod overview;
 mod parts;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,6 +90,13 @@ pub struct Main {
     fitted: Cell<(f32, f32, f32)>,
     /// The button that was clicked once and asks again.
     asked: Option<String>,
+    status: Status,
+    enter: Enter,
+    births: Births,
+    folds: Folds,
+    mark_at: Cell<Mark>,
+    /// The category that was just clicked.
+    clicked: Option<(usize, Instant)>,
 }
 
 pub fn open_in_windows(uri: &str) {
@@ -204,12 +216,20 @@ impl Main {
             drag: None,
             fitted: Cell::new((1., 0., 0.)),
             asked: None,
+            status: Status::default(),
+            enter: Enter::still(),
+            births: Births::default(),
+            folds: Folds::default(),
+            mark_at: Cell::new(Mark::new()),
+            clicked: None,
         };
         match start.as_deref() {
-            Some("appearance") => m.show(At::Look, cx),
+            Some("appearance") => m.show(At::Look, From::Below, cx),
             Some(s) => {
                 if let Some((c, p)) = layout::find(s) {
-                    m.show(At::Page(c, p), cx);
+                    m.show(At::Page(c, p), From::Below, cx);
+                } else if let Some(c) = layout::category(s) {
+                    m.show(At::Cat(c), From::Below, cx);
                 }
             }
             None => {}
@@ -224,18 +244,22 @@ impl Main {
                     if self.pending.get(&e.r.id).is_some_and(|v| *v == e.r.value) {
                         self.pending.remove(&e.r.id);
                     }
+                    self.births.add(&e.r.id);
                     self.entries.insert(e.r.id.clone(), *e);
                 }
                 Event::Native(n, rows) if n == self.turn => {
                     if let Some(w) = rows.iter().find_map(|r| r.picture.clone()) {
                         self.wall = Some(w);
                     }
+                    self.births.add("native");
                     self.natives = rows;
                 }
                 Event::Loaded(n) if n == self.turn => self.loaded = true,
                 Event::Written { key, error } => {
                     // (after a refusal the switch goes back to what Windows has)
-                    self.pending.remove(&key);
+                    if let (Some(v), None) = (self.pending.remove(&key), &error) {
+                        self.switched(&key, &v);
+                    }
                     if error.is_some() && self.trial.as_ref().is_some_and(|t| t.key == key) {
                         self.trial = None;
                     }
@@ -246,15 +270,25 @@ impl Main {
                 }
                 Event::Words(Some(h)) => self.hits = Some(h),
                 Event::Me(me) => self.me = me,
+                Event::Status(s) => self.status = *s,
                 _ => {}
             }
         }
         cx.notify();
     }
 
-    fn show(&mut self, at: At, cx: &mut Context<Self>) {
+    fn show(&mut self, at: At, from: From, cx: &mut Context<Self>) {
         popup::close(cx);
         self.at = at;
+        self.enter = Enter::now(from);
+        self.births.clear();
+        self.folds.clear();
+        let looks = match at {
+            At::Page(c, p) => is_update(&cats()[c].pages[p]) || cats()[c].pages[p].uri.ends_with(":bluetooth"),
+            At::Look => false,
+            _ => true,
+        };
+        self.service.overview.store(looks, Ordering::Relaxed);
         self.menu = None;
         self.mark = None;
         self.loaded = false;
@@ -279,12 +313,14 @@ impl Main {
             self.back.push(self.at);
         }
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        self.show(at, cx);
+        // (deeper comes from the right, another category from below)
+        let from = if matches!(at, At::Page(..)) { From::Right } else { From::Below };
+        self.show(at, from, cx);
     }
 
     fn go_back(&mut self, cx: &mut Context<Self>) {
         if let Some(at) = self.back.pop() {
-            self.show(at, cx);
+            self.show(at, From::Left, cx);
         }
     }
 
@@ -302,7 +338,7 @@ impl Main {
             At::Cat(c) | At::Page(c, _) => Some(c),
             At::Home | At::Look => None,
         };
-        let dark = p.dark;
+        let (dark, clicked) = (p.dark, self.clicked);
         let entry = |id: usize, glyph: &str, title: String, on: bool, at: At, cx: &mut Context<Self>| {
             h_flex()
                 .id(("nav", id))
@@ -318,15 +354,35 @@ impl Main {
                 .when(!on, |d| d.hover(|s| s.bg(p.hover)))
                 .cursor_pointer()
                 .tab_index(0)
-                .when(on && !p.liquid, |d| d.child(div().absolute().left_0().top(px(10.)).w(px(3.)).h(px(16.)).rounded_full().bg(p.accent)))
-                .child(icon(glyph).size(px(16.)).flex_shrink_0().text_color(if id < 90 { parts::tint(id, dark) } else if on { p.accent } else { p.text }))
+                .when(on && !p.liquid && id == 99, |d| d.child(div().absolute().left_0().top(px(10.)).w(px(3.)).h(px(motion::MARK)).rounded_full().bg(p.accent)))
+                .child({
+                    let (scale, moves) = motion::dip(clicked.filter(|c| c.0 == id).map(|c| c.1));
+                    let mark = match id {
+                        99 => icon(glyph).size(px(18.)).text_color(if on { p.accent } else { p.text }).into_any_element(),
+                        _ => img(pictures::of(if id == 98 { pictures::HOME } else { id })).size(px(20. * scale)).into_any_element(),
+                    };
+                    h_flex().relative().size(px(20.)).flex_shrink_0().items_center().justify_center().child(liquid::next_frame(moves)).child(mark)
+                })
                 .child(div().flex_1().min_w_0().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
-                .on_click(cx.listener(move |m, _, w, cx| m.go(at, w, cx)))
+                .on_click(cx.listener(move |m, _, w, cx| {
+                    m.clicked = liquid::animations().then(|| (id, Instant::now()));
+                    m.go(at, w, cx)
+                }))
         };
-        let mut list = v_flex().id("nav-list").flex_1().min_h_0().overflow_y_scroll().gap_0p5().child(entry(98, "house", tr("Home", "Startseite").into(), self.at == At::Home, At::Home, cx));
+        let mut list = v_flex().id("nav-list").relative().flex_1().min_h_0().overflow_y_scroll().gap_0p5().child(entry(98, "house", tr("Home", "Startseite").into(), self.at == At::Home, At::Home, cx));
         for (i, c) in cats().iter().enumerate() {
             list = list.child(entry(i, &c.icon, c.title(), here == Some(i), At::Cat(i), cx));
         }
+        // the mark of the chosen one runs to the next (rows of 36 with 2 between them)
+        let mut mark = self.mark_at.get();
+        let row = if self.at == At::Home { Some(0) } else { here.map(|c| c + 1) };
+        if let (Some(n), false) = (row, p.liquid) {
+            let (top, h, moves) = mark.aim(n as f32 * 38. + 10., Instant::now(), liquid::animations());
+            list = list.child(div().absolute().left_0().top(px(top)).w(px(3.)).h(px(h)).rounded_full().bg(p.accent).child(liquid::next_frame(moves)));
+        } else {
+            mark.forget();
+        }
+        self.mark_at.set(mark);
         v_flex()
             .w(px(252.))
             .h_full()
@@ -385,10 +441,8 @@ impl Main {
     fn category(&self, p: &Palette, c: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let cat = &cats()[c];
         let mut out = vec![self.head(p, None, cat.title(), None, cx)];
-        if c == 0 {
-            out.push(self.hero(p, cx));
-        }
-        for (i, page) in cat.pages.iter().enumerate() {
+        out.extend(self.category_head(p, c, cx));
+        for (i, page) in cat.pages.iter().enumerate().filter(|x| !self.status.hides(&x.1.uri)) {
             out.push(self.page_card(p, i, &page.icon, page.title(), words::ready(&page.about()).filter(|s| *s != page.title()), At::Page(c, i), None, cx));
         }
         out
@@ -396,13 +450,21 @@ impl Main {
 
     #[allow(clippy::too_many_arguments)]
     fn page_card(&self, p: &Palette, id: usize, glyph: &str, title: String, sub: Option<String>, at: At, mark: Option<&'static str>, cx: &mut Context<Self>) -> AnyElement {
-        let arrow = icon("chevron-right").size(px(16.)).text_color(p.text_secondary).into_any_element();
+        let group: SharedString = format!("card-{id}").into();
+        let arrow = div().id("arrow").relative().child(icon("chevron-right").size(px(16.)).text_color(p.text_secondary)).group_active(group.clone(), |s| s.left(px(3.)));
+        let (switch, key) = match at {
+            At::Page(c, n) if mark.is_none() => self.card_switch(p, &cats()[c].pages[n].uri, cx).unzip(),
+            _ => (None, None),
+        };
+        let arrow = h_flex().gap_4().items_center().children(switch).child(arrow).into_any_element();
         kit::shell(p)
             .id(("card", id))
+            .group(group)
             .cursor_pointer()
             .tab_index(0)
             .hover(|s| s.bg(p.pressed))
             .child(kit::row(p, Some(glyph), &title, sub.as_deref(), Some(arrow)))
+            .children(key.and_then(|k| self.trouble(p, k, "ms-settings:network")))
             .on_click(cx.listener(move |m, _, w, cx| {
                 m.go(at, w, cx);
                 m.mark = mark.map(str::to_string);
@@ -432,6 +494,14 @@ impl Main {
     fn page(&mut self, p: &Palette, c: usize, n: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let page: &'static Page = &cats()[c].pages[n];
         let mut out = vec![self.head(p, Some((cats()[c].title(), c)), page.title(), Some(&page.uri), cx)];
+        if is_update(page) {
+            out.push(self.update_head(p, cx));
+        }
+        if page.uri.ends_with(":bluetooth")
+            && let Some((control, key)) = self.card_switch(p, &page.uri, cx)
+        {
+            out.push(kit::shell(p).child(kit::row(p, Some("bluetooth"), "Bluetooth", None, Some(control))).children(self.trouble(p, key, &page.uri)).into_any_element());
+        }
         if page.lock {
             out.push(kit::note(p, "shield", tr("This page is only shown here. Change it in Windows' own page.", "Diese Seite wird hier nur angezeigt. Ändern geht auf der Windows-Seite."), p.accent));
         }
@@ -561,11 +631,11 @@ impl Main {
             (Kind::Labeled | Kind::Text, Val::Int(n)) => Some(text(&n.to_string())),
             (Kind::Display, _) => return Some(kit::note(p, "info", title, p.text_secondary)),
             (Kind::Collection, Val::List(l)) => {
-                below = self.children(p, id, can, l, &e.children, cx);
-                if below.is_empty() {
+                let list = self.children(p, id, can, l, &e.children, cx);
+                if list.is_empty() {
                     return None;
                 }
-                None
+                Some(self.folded(p, id, list, &mut below, cx))
             }
             _ => return None,
         };
@@ -573,6 +643,7 @@ impl Main {
         let marked = self.mark.as_deref() == Some(id);
         Some(
             kit::shell(p)
+                .opacity(self.births.solid(id))
                 .when(marked, |d| d.border_color(p.accent))
                 .child(kit::row(p, Some(&page.icon), title, e.sub.as_deref(), control))
                 .children(below)
@@ -580,6 +651,39 @@ impl Main {
                 .children(self.trouble(p, id, uri))
                 .into_any_element(),
         )
+    }
+
+    /// A list that folds: the arrow for its card, the visible part goes to `below`.
+    fn folded(&self, p: &Palette, id: &'static str, list: Vec<AnyElement>, below: &mut Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
+        const FEW: usize = 8;
+        let n = list.len();
+        let s = self.folds.at(id, n <= FEW);
+        let whole = s.height.clone();
+        if s.at > 0. {
+            let inner = v_flex().w_full().flex_shrink_0().relative().child(canvas(move |b, _, _| whole.set(f32::from(b.size.height)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()).children(list);
+            // (never drawn before: about the height of its rows)
+            let h = if s.height.get() > 1. { s.height.get() } else { n as f32 * 49. };
+            below.push(v_flex().w_full().when(s.at < 1., |d| d.h(px(h * s.at)).overflow_hidden()).opacity(s.at).child(inner).into_any_element());
+        }
+        h_flex()
+            .id(SharedString::from(format!("fold-{id}")))
+            .relative()
+            .h(px(32.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .rounded(theme::RADIUS_SM)
+            .cursor_pointer()
+            .tab_index(0)
+            .hover(|x| x.bg(p.hover))
+            .child(liquid::next_frame(s.moves))
+            .child(div().text_sm().text_color(p.text_secondary).child(n.to_string()))
+            .child(icon("chevron-down").size(px(16.)).text_color(p.text_secondary).rotate(radians(s.at * std::f32::consts::PI)))
+            .on_click(cx.listener(move |m, _, _, cx| {
+                m.folds.flip(id);
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     /// Why a change did not go through, with the way to Windows' own page.
@@ -912,6 +1016,10 @@ impl Main {
     }
 }
 
+fn is_update(p: &Page) -> bool {
+    p.uri.trim_start_matches("ms-settings:") == "windowsupdate"
+}
+
 impl Render for Main {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Glass::follow(self, window, cx);
@@ -928,6 +1036,8 @@ impl Render for Main {
             At::Look => self.look(&p, cx),
         };
         let back = !self.back.is_empty();
+        let (dx, dy, solid, moves) = self.enter.at(Instant::now());
+        let moves = moves || self.births.moves();
         let title = h_flex()
             .h_full()
             .gap_2()
@@ -960,6 +1070,8 @@ impl Render for Main {
                         .flex_1()
                         .min_w_0()
                         .h_full()
+                        .overflow_hidden()
+                        .child(liquid::next_frame(moves))
                         .bg(p.content_bg)
                         .rounded_tl(theme::RADIUS)
                         .border_t_1()
@@ -968,6 +1080,10 @@ impl Render for Main {
                         .child(
                             v_flex()
                                 .id("page")
+                                .relative()
+                                .left(px(dx))
+                                .top(px(dy))
+                                .opacity(solid)
                                 .size_full()
                                 .overflow_y_scroll()
                                 .on_scroll(|_, _, cx| popup::close(cx))
