@@ -1,10 +1,10 @@
-# RustySettings
+# RustySettings: the Windows 11 Settings app, rewritten in Rust
 
-Windows' Settings in a native Rust window, with real glass.
+RustySettings is a free, open-source alternative to the Windows Settings app. It is a native Rust app with a real glass look, with nearly 2,000 settings on about 150 pages and a search over all of them.
 
-![Display settings in RustySettings](docs/display.png)
+![RustySettings display page: arrange monitors, scale, resolution, refresh rate and HDR on Windows 11](docs/display.png)
 
-![Colours in RustySettings](docs/colours.png)
+![RustySettings colours page: accent colour, dark mode and transparency effects](docs/colours.png)
 
 It reads and writes through the same Windows components as the Settings app, so what you change here is changed in Windows. The names of the settings come from Windows, in your display language. The app's own words are in English and German.
 
@@ -39,6 +39,26 @@ The program is `target\release\rustysettings.exe`. `rustysettings.exe display` o
 - `tools/layout.py` makes `crates/app/layout.json`, the list of pages and settings
 
 The app keeps its settings in `%APPDATA%\RustySettings` and a cache in `%LOCALAPPDATA%\RustySettings`.
+
+## Questions
+
+**Can it replace the Windows Settings app?** For most things. If you want, Win+I opens RustySettings instead. Windows' own Settings stay installed, and turning the switch off brings them back. Security pages and work accounts are only shown.
+
+**Is there a download?** Not yet. For now you build it yourself, see above.
+
+**Are the changes real?** Yes. It uses the same Windows components as the Settings app, so a change here is a change in Windows.
+
+**Does it send any data?** The app's own code makes no network connections.
+
+**Which Windows and languages?** Windows 11. The names of the settings are in your display language, the app's own words in English and German.
+
+## Auf Deutsch
+
+RustySettings ist eine kostenlose Open-Source-Alternative zur Einstellungen-App von Windows 11, geschrieben in Rust: fast 2.000 Einstellungen auf rund 150 Seiten, mit Suche und echtem Glas-Look.
+
+## See also
+
+[RustyTasks](https://github.com/ximmo77/rustytasks): the Windows 11 Task Manager, rewritten in Rust in the same style.
 
 ## Credits
 
