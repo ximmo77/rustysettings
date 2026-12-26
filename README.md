@@ -2,6 +2,10 @@
 
 Windows' Settings in a native Rust window, with real glass.
 
+![Display settings in RustySettings](docs/display.png)
+
+![Colours in RustySettings](docs/colours.png)
+
 It reads and writes through the same Windows components as the Settings app, so what you change here is changed in Windows. The names of the settings come from Windows, in your display language. The app's own words are in English and German.
 
 ## What it does
