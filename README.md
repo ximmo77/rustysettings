@@ -8,6 +8,10 @@ RustySettings is a free, open-source alternative to the Windows Settings app. It
 
 It reads and writes through the same Windows components as the Settings app, so what you change here is changed in Windows. The names of the settings come from Windows, in your display language. The app's own words are in English and German.
 
+## Download
+
+Get `rustysettings-windows-x64.zip` from the [latest release](https://github.com/ximmo77/rustysettings/releases/latest), unpack it and start `rustysettings.exe`. There is nothing to install. The program is not signed, so Windows may warn at the first start.
+
 ## What it does
 
 - Nearly 2,000 entries on about 150 pages: System, Bluetooth & devices, Network, Personalisation, Apps, Accounts, Time & language, Gaming, Accessibility, Privacy, Windows Update
@@ -44,7 +48,7 @@ The app keeps its settings in `%APPDATA%\RustySettings` and a cache in `%LOCALAP
 
 **Can it replace the Windows Settings app?** For most things. If you want, Win+I opens RustySettings instead. Windows' own Settings stay installed, and turning the switch off brings them back. Security pages and work accounts are only shown.
 
-**Is there a download?** Not yet. For now you build it yourself, see above.
+**Is there a download?** Yes, under [Releases](https://github.com/ximmo77/rustysettings/releases/latest). You can also build it yourself, see above.
 
 **Are the changes real?** Yes. It uses the same Windows components as the Settings app, so a change here is a change in Windows.
 
